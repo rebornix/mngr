@@ -86,6 +86,10 @@ class SSHProviderInstance(BaseProviderInstance):
         }
         if host_config.key_file is not None:
             host_data["ssh_key"] = str(host_config.key_file)
+        if host_config.password is not None:
+            host_data["ssh_password"] = host_config.password
+            host_data["ssh_look_for_keys"] = False
+            host_data["ssh_allow_agent"] = False
 
         names_data = ([(host_config.address, host_data)], {})
         inventory = Inventory(names_data)

@@ -154,7 +154,7 @@ def _build_ssh_info_from_host(host: OnlineHostInterface) -> SSHInfo | None:
         host=hostname,
         port=port,
         key_path=key_path,
-        command=f"ssh -i {key_path} -p {port} {user}@{hostname}",
+        command=SSHInfo.build_command(user, hostname, port, key_path),
     )
 
 

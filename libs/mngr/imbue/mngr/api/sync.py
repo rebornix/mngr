@@ -34,7 +34,7 @@ from imbue.mngr.utils.git_utils import is_git_repository
 from imbue.mngr.utils.rsync_utils import parse_rsync_output
 
 # Type alias for SSH connection info: (user, hostname, port, private_key_path)
-SshConnectionInfo = tuple[str, str, int, Path]
+SshConnectionInfo = tuple[str, str, int, Path | None]
 
 # === Error Classes ===
 
@@ -376,7 +376,9 @@ def _build_rsync_command(
 def _build_ssh_transport_args(ssh_info: SshConnectionInfo) -> str:
     """Build the SSH transport string for rsync -e or GIT_SSH_COMMAND."""
     user, hostname, port, key_path = ssh_info
-    return f"ssh -i {shlex.quote(str(key_path))} -p {port} -o StrictHostKeyChecking=no"
+    if key_path is not None:
+        return f"ssh -i {shlex.quote(str(key_path))} -p {port} -o StrictHostKeyChecking=no"
+    return f"ssh -p {port} -o StrictHostKeyChecking=no"
 
 
 @pure

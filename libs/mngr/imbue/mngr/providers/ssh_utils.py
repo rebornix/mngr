@@ -209,7 +209,7 @@ def wait_for_sshd(hostname: str, port: int, timeout_seconds: float = 60.0) -> No
 
 
 def create_pyinfra_host(hostname: str, port: int, private_key_path: Path, known_hosts_path: Path) -> PyinfraHost:
-    """Create a pyinfra host with SSH connector.
+    """Create a pyinfra host with SSH connector using key-based auth.
 
     Clears pyinfra's memoized known_hosts cache to ensure fresh reads,
     since we add new entries dynamically.
@@ -223,6 +223,46 @@ def create_pyinfra_host(hostname: str, port: int, private_key_path: Path, known_
         "ssh_known_hosts_file": str(known_hosts_path),
         "ssh_strict_host_key_checking": "yes",
     }
+
+    names_data = ([(hostname, host_data)], {})
+    inventory = Inventory(names_data)
+    state = PyinfraState(inventory=inventory)
+
+    pyinfra_host = inventory.get_host(hostname)
+    pyinfra_host.init(state)
+
+    return pyinfra_host
+
+
+def create_pyinfra_host_with_password(
+    hostname: str,
+    port: int,
+    user: str,
+    password: str,
+    known_hosts_path: Path | None = None,
+) -> PyinfraHost:
+    """Create a pyinfra host with SSH connector using password/token-based auth.
+
+    For providers like Daytona where the SSH token is passed as the password
+    (or username), and no static SSH key is used.
+
+    When known_hosts_path is None, strict host key checking is disabled.
+    """
+    get_host_keys.cache.clear()
+
+    host_data: dict[str, object] = {
+        "ssh_user": user,
+        "ssh_port": port,
+        "ssh_password": password,
+        "ssh_look_for_keys": False,
+        "ssh_allow_agent": False,
+    }
+
+    if known_hosts_path is not None:
+        host_data["ssh_known_hosts_file"] = str(known_hosts_path)
+        host_data["ssh_strict_host_key_checking"] = "yes"
+    else:
+        host_data["ssh_strict_host_key_checking"] = "no"
 
     names_data = ([(hostname, host_data)], {})
     inventory = Inventory(names_data)

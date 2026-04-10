@@ -371,8 +371,17 @@ class SSHInfo(FrozenModel):
     user: str = Field(description="SSH username")
     host: str = Field(description="SSH hostname")
     port: int = Field(description="SSH port")
-    key_path: Path = Field(description="Path to SSH private key")
+    key_path: Path | None = Field(default=None, description="Path to SSH private key (None for password/token-based auth)")
     command: str = Field(description="Full SSH command to connect")
+
+    @staticmethod
+    def build_command(user: str, hostname: str, port: int, key_path: Path | None) -> str:
+        """Build a human-readable SSH command string from connection components."""
+        parts = ["ssh"]
+        if key_path is not None:
+            parts.extend(["-i", str(key_path)])
+        parts.extend(["-p", str(port), f"{user}@{hostname}"])
+        return " ".join(parts)
 
 
 class DiscoveredHost(FrozenModel):

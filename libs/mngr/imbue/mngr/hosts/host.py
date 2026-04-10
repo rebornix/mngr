@@ -152,6 +152,13 @@ def get_agent_state_dir_path(host_dir: Path, agent_id: AgentId) -> Path:
     return host_dir / "agents" / str(agent_id)
 
 
+def _build_ssh_transport_args(user: str, hostname: str, port: int, key_path: Path | None) -> str:
+    """Build the SSH transport string for rsync -e or GIT_SSH_COMMAND."""
+    if key_path is not None:
+        return f"ssh -i {shlex.quote(str(key_path))} -p {port} -o StrictHostKeyChecking=no"
+    return f"ssh -p {port} -o StrictHostKeyChecking=no"
+
+
 class HostLocation(FrozenModel):
     """A path on a specific host."""
 
@@ -773,10 +780,11 @@ class Host(BaseHost, OnlineHostInterface):
         joined_dirs = " ".join(f"'{str(p)}'" for p in paths)
         self.execute_idempotent_command(f"mkdir -p {joined_dirs}")
 
-    def get_ssh_connection_info(self) -> tuple[str, str, int, Path] | None:
+    def get_ssh_connection_info(self) -> tuple[str, str, int, Path | None] | None:
         """Get SSH connection info for this host if it's remote.
 
         Returns (user, hostname, port, private_key_path) if remote, None if local.
+        private_key_path may be None for password/token-based auth.
         """
         if self.is_local:
             return None
@@ -786,9 +794,9 @@ class Host(BaseHost, OnlineHostInterface):
         hostname = self.connector.host.name
         port = host_data.get("ssh_port", 22)
         key_path_str = host_data.get("ssh_key", "")
-        assert key_path_str, "SSH key path must be set for remote hosts"
+        key_path = Path(key_path_str) if key_path_str else None
 
-        return (user, hostname, port, Path(key_path_str))
+        return (user, hostname, port, key_path)
 
     # =========================================================================
     # Activity Times
@@ -1516,7 +1524,7 @@ class Host(BaseHost, OnlineHostInterface):
                     raise MngrError("Cannot determine SSH connection info for remote source host")
                 user, hostname, port, key_path = source_ssh_info
                 with log_span("Fetching from remote source to local target"):
-                    git_ssh_cmd = f"ssh -i {shlex.quote(str(key_path))} -p {port} -o StrictHostKeyChecking=no"
+                    git_ssh_cmd = _build_ssh_transport_args(user, hostname, port, key_path)
                     env = {"GIT_SSH_COMMAND": git_ssh_cmd}
                     remote_url = f"ssh://{user}@{hostname}:{port}{source_path}/.git"
                     try:
@@ -1536,7 +1544,7 @@ class Host(BaseHost, OnlineHostInterface):
         env: dict[str, str] = {}
         if target_ssh_info is not None:
             user, hostname, port, key_path = target_ssh_info
-            git_ssh_cmd = f"ssh -i {shlex.quote(str(key_path))} -p {port} -o StrictHostKeyChecking=no"
+            git_ssh_cmd = _build_ssh_transport_args(user, hostname, port, key_path)
             env["GIT_SSH_COMMAND"] = git_ssh_cmd
 
         # Don't bother pushing LFS objects - they can be transferred later as needed,
@@ -1830,7 +1838,7 @@ class Host(BaseHost, OnlineHostInterface):
             target_ssh_info = self.get_ssh_connection_info()
             assert target_ssh_info is not None
             user, hostname, port, key_path = target_ssh_info
-            rsync_args.extend(["-e", f"ssh -i {shlex.quote(str(key_path))} -p {port} -o StrictHostKeyChecking=no"])
+            rsync_args.extend(["-e", _build_ssh_transport_args(user, hostname, port, key_path)])
             rsync_args.extend([source_path_str, f"{user}@{hostname}:{target_path_str}"])
             rsync_description = f"rsync: local to remote {user}@{hostname}:{port}"
         elif not source_host.is_local and self.is_local:
@@ -1838,7 +1846,7 @@ class Host(BaseHost, OnlineHostInterface):
             source_ssh_info = source_host.get_ssh_connection_info() if isinstance(source_host, Host) else None
             assert source_ssh_info is not None
             user, hostname, port, key_path = source_ssh_info
-            rsync_args.extend(["-e", f"ssh -i {shlex.quote(str(key_path))} -p {port} -o StrictHostKeyChecking=no"])
+            rsync_args.extend(["-e", _build_ssh_transport_args(user, hostname, port, key_path)])
             rsync_args.extend([f"{user}@{hostname}:{source_path_str}", target_path_str])
             rsync_description = f"rsync: remote to local {user}@{hostname}:{port}"
         else:
@@ -1866,7 +1874,7 @@ class Host(BaseHost, OnlineHostInterface):
                     # Step 1: pull from source remote to local temp
                     pull_args = list(rsync_args)
                     pull_args.extend(
-                        ["-e", f"ssh -i {shlex.quote(str(src_key_path))} -p {src_port} -o StrictHostKeyChecking=no"]
+                        ["-e", _build_ssh_transport_args(src_user, src_hostname, src_port, src_key_path)]
                     )
                     pull_args.extend([f"{src_user}@{src_hostname}:{source_path_str}", temp_path_str])
                     try:
@@ -1883,7 +1891,7 @@ class Host(BaseHost, OnlineHostInterface):
                     if extra_args:
                         push_args.extend(shlex.split(extra_args))
                     push_args.extend(
-                        ["-e", f"ssh -i {shlex.quote(str(tgt_key_path))} -p {tgt_port} -o StrictHostKeyChecking=no"]
+                        ["-e", _build_ssh_transport_args(tgt_user, tgt_hostname, tgt_port, tgt_key_path)]
                     )
                     push_args.extend([temp_path_str, f"{tgt_user}@{tgt_hostname}:{target_path_str}"])
                     try:

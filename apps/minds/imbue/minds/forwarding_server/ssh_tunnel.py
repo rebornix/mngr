@@ -30,7 +30,7 @@ class RemoteSSHInfo(FrozenModel):
     user: str = Field(description="SSH username (e.g. 'root')")
     host: str = Field(description="SSH hostname")
     port: int = Field(description="SSH port")
-    key_path: Path = Field(description="Path to SSH private key file")
+    key_path: Path | None = Field(default=None, description="Path to SSH private key file")
 
 
 class SSHTunnelError(Exception):
@@ -173,25 +173,34 @@ def _create_ssh_client(ssh_info: RemoteSSHInfo) -> paramiko.SSHClient:
 
     Uses the known_hosts file from the same directory as the SSH key (this is
     where mngr stores it for each provider). Falls back to AutoAddPolicy if
-    no known_hosts file is found.
+    no known_hosts file is found or no key is provided.
     """
     client = paramiko.SSHClient()
 
-    known_hosts_path = ssh_info.key_path.parent / "known_hosts"
-    if known_hosts_path.exists():
-        client.load_host_keys(str(known_hosts_path))
-        client.set_missing_host_key_policy(paramiko.RejectPolicy())
-    else:
-        logger.warning("No known_hosts file at {}, using AutoAddPolicy", known_hosts_path)
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    if ssh_info.key_path is not None:
+        known_hosts_path = ssh_info.key_path.parent / "known_hosts"
+        if known_hosts_path.exists():
+            client.load_host_keys(str(known_hosts_path))
+            client.set_missing_host_key_policy(paramiko.RejectPolicy())
+        else:
+            logger.warning("No known_hosts file at {}, using AutoAddPolicy", known_hosts_path)
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 
-    client.connect(
-        hostname=ssh_info.host,
-        port=ssh_info.port,
-        username=ssh_info.user,
-        key_filename=str(ssh_info.key_path),
-        timeout=10.0,
-    )
+        client.connect(
+            hostname=ssh_info.host,
+            port=ssh_info.port,
+            username=ssh_info.user,
+            key_filename=str(ssh_info.key_path),
+            timeout=10.0,
+        )
+    else:
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        client.connect(
+            hostname=ssh_info.host,
+            port=ssh_info.port,
+            username=ssh_info.user,
+            timeout=10.0,
+        )
 
     return client
 
